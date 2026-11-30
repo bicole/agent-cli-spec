@@ -18,7 +18,8 @@ permissions:
 
 jobs:
   compliance-gate:
-    uses: bicole/github-config/.github/workflows/compliance-check.yml@main
+    uses: bicole/repo-compliance/.github/workflows/compliance-check.yml@main
+    secrets: inherit
 
   gate:
     runs-on: ubuntu-latest
