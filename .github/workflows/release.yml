@@ -17,6 +17,9 @@ permissions:
   contents: read
 
 jobs:
+  compliance-gate:
+    uses: bicole/github-config/.github/workflows/compliance-check.yml@main
+
   gate:
     runs-on: ubuntu-latest
     outputs:
@@ -64,7 +67,7 @@ jobs:
           echo "go_changed=$(echo "$REL_DIFF" | grep -qE '^packages/go/' && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
   release-please:
-    needs: gate
+    needs: [gate, compliance-gate]
     if: github.event_name == 'push' && needs.gate.outputs.should_run == 'true'
     runs-on: ubuntu-latest
     permissions:
