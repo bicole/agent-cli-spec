@@ -1,0 +1,232 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      should_run: ${{ steps.check.outputs.should_run }}
+      is_repo_release: ${{ steps.check.outputs.is_repo_release }}
+      cli_changed: ${{ steps.check.outputs.cli_changed }}
+      py_sdk_changed: ${{ steps.check.outputs.py_sdk_changed }}
+      rust_changed: ${{ steps.check.outputs.rust_changed }}
+      go_changed: ${{ steps.check.outputs.go_changed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: check
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" || "${{ github.event_name }}" == "release" ]]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            echo "is_repo_release=true" >> "$GITHUB_OUTPUT"
+            echo "cli_changed=true" >> "$GITHUB_OUTPUT"
+            echo "py_sdk_changed=true" >> "$GITHUB_OUTPUT"
+            echo "rust_changed=true" >> "$GITHUB_OUTPUT"
+            echo "go_changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "is_repo_release=false" >> "$GITHUB_OUTPUT"
+          MSG="$(git log -1 --pretty=%B)"
+          CHANGED="$(git diff --name-only HEAD~1 HEAD 2>/dev/null || true)"
+          NON_DOC="$(echo "$CHANGED" | grep -vE '(\.md$|^docs/|^llms\.txt$|^LICENSE$)' || true)"
+          if [[ "$MSG" == *"[force-release]"* || -n "$NON_DOC" ]]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          PREV_TAG="$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)"
+          if [[ -n "$PREV_TAG" ]]; then
+            REL_DIFF="$(git diff --name-only "$PREV_TAG" HEAD 2>/dev/null || true)"
+          else
+            REL_DIFF="$CHANGED"
+          fi
+          echo "cli_changed=$(echo "$REL_DIFF" | grep -qE '^(src/|schema/|spec/|pyproject\.toml|uv\.lock)' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "py_sdk_changed=$(echo "$REL_DIFF" | grep -qE '^packages/python/' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "rust_changed=$(echo "$REL_DIFF" | grep -qE '^packages/rust/' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "go_changed=$(echo "$REL_DIFF" | grep -qE '^packages/go/' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+  release-please:
+    needs: gate
+    if: github.event_name == 'push' && needs.gate.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - name: Generate GitHub App token
+        id: app-token
+        if: ${{ vars.RELEASE_APP_ID != '' }}
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - name: Run release-please
+        id: release
+        uses: googleapis/release-please-action@v4
+        with:
+          token: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  build-and-attach:
+    needs: [gate, release-please]
+    if: ${{ !cancelled() && (needs.release-please.outputs.release_created == 'true' || github.event_name == 'release' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag_name: ${{ steps.meta.outputs.tag_name }}
+      built_cli: ${{ steps.build-cli.outputs.built }}
+      built_py_sdk: ${{ steps.build-py-sdk.outputs.built }}
+      built_rust: ${{ steps.build-rust.outputs.built }}
+    steps:
+      - name: Determine release tag
+        id: meta
+        shell: bash
+        run: |
+          TAG="${{ needs.release-please.outputs.tag_name || github.event.release.tag_name || inputs.tag }}"
+          echo "tag_name=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.tag_name || github.sha }}
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build & test root Python CLI (agent-cli-spec)
+        id: build-cli
+        if: needs.gate.outputs.is_repo_release == 'true' || needs.release-please.outputs.release_created == 'true' || needs.gate.outputs.cli_changed == 'true'
+        run: |
+          uv sync --dev
+          uv run pytest
+          uv build --out-dir dist/cli
+          echo "built=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build Python SDK (agent-clikit)
+        id: build-py-sdk
+        if: needs.gate.outputs.is_repo_release == 'true' || needs.release-please.outputs.release_created == 'true' || needs.gate.outputs.py_sdk_changed == 'true'
+        run: |
+          uv build --package agent-clikit --directory packages/python --out-dir ../../dist/py-sdk
+          echo "built=true" >> "$GITHUB_OUTPUT"
+
+      - name: Test Go clikit module
+        if: needs.gate.outputs.is_repo_release == 'true' || needs.release-please.outputs.release_created == 'true' || needs.gate.outputs.go_changed == 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+      - run: |
+          cd packages/go/clikit && go test ./...
+        if: needs.gate.outputs.is_repo_release == 'true' || needs.release-please.outputs.release_created == 'true' || needs.gate.outputs.go_changed == 'true'
+
+      - name: Build & test Rust crate (agent-clikit)
+        id: build-rust
+        if: needs.gate.outputs.is_repo_release == 'true' || needs.release-please.outputs.release_created == 'true' || needs.gate.outputs.rust_changed == 'true'
+        run: |
+          cd packages/rust
+          cargo test
+          cargo package --allow-dirty
+          mkdir -p ../../dist/rust
+          cp target/package/*.crate ../../dist/rust/
+          echo "built=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload all distributions to GitHub Release
+        if: steps.meta.outputs.tag_name != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dist/all
+          find dist -maxdepth 2 -type f \( -name '*.whl' -o -name '*.tar.gz' -o -name '*.crate' \) -exec cp {} dist/all/ \;
+          if ls dist/all/* >/dev/null 2>&1; then
+            gh release upload "${{ steps.meta.outputs.tag_name }}" dist/all/* --clobber
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: steps.build-cli.outputs.built == 'true'
+        with:
+          name: cli-dist
+          path: dist/cli/
+
+      - uses: actions/upload-artifact@v4
+        if: steps.build-py-sdk.outputs.built == 'true'
+        with:
+          name: py-sdk-dist
+          path: dist/py-sdk/
+
+  publish-pypi-cli:
+    name: Publish agent-cli-spec to PyPI (OIDC)
+    needs: [release-please, build-and-attach]
+    if: ${{ !cancelled() && needs.build-and-attach.outputs.built_cli == 'true' && (needs.release-please.outputs.release_created == 'true' || github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.tag != '')) }}
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: cli-dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true
+
+  publish-pypi-sdk:
+    name: Publish agent-clikit to PyPI (OIDC)
+    needs: [release-please, build-and-attach]
+    if: ${{ !cancelled() && needs.build-and-attach.outputs.built_py_sdk == 'true' && (needs.release-please.outputs.release_created == 'true' || github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.tag != '')) }}
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: py-sdk-dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true
+
+  publish-crates:
+    name: Publish agent-clikit to crates.io
+    needs: [release-please, build-and-attach]
+    if: ${{ !cancelled() && needs.build-and-attach.outputs.built_rust == 'true' && (needs.release-please.outputs.release_created == 'true' || github.event_name == 'release') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.build-and-attach.outputs.tag_name }}
+      - name: Publish to crates.io (if token configured)
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          if [[ -z "$CARGO_REGISTRY_TOKEN" ]]; then
+            echo "CARGO_REGISTRY_TOKEN not set; skipping crates.io publish."
+            exit 0
+          fi
+          cd packages/rust
+          cargo publish --locked || true
