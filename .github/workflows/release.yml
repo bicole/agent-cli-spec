@@ -95,6 +95,40 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
+      - name: Checkout for release PR rebase check
+        if: ${{ steps.release.outputs.release_created != 'true' }}
+        uses: actions/checkout@v4
+        with:
+          token: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+          fetch-depth: 0
+
+      - name: Rebase open release-please PR onto main if behind
+        if: ${{ steps.release.outputs.release_created != 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          BRANCH="release-please--branches--main"
+          if ! git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+            echo "No open $BRANCH branch; skipping rebase check."
+            exit 0
+          fi
+          git fetch origin main "$BRANCH"
+          if git merge-base --is-ancestor origin/main "origin/$BRANCH"; then
+            echo "$BRANCH is already up to date with origin/main."
+            exit 0
+          fi
+          echo "$BRANCH is behind origin/main; rebasing..."
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH" "origin/$BRANCH"
+          if git rebase origin/main; then
+            git push --force-with-lease origin "$BRANCH"
+            echo "Successfully rebased $BRANCH onto origin/main."
+          else
+            git rebase --abort || true
+            echo "::warning::Failed to cleanly rebase $BRANCH onto origin/main; manual resolution may be required."
+          fi
+
   build-and-attach:
     needs: [gate, release-please]
     if: ${{ !cancelled() && (needs.release-please.outputs.release_created == 'true' || github.event_name == 'release' || github.event_name == 'workflow_dispatch') }}
