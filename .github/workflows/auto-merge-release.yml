@@ -1,0 +1,48 @@
+name: Auto-Merge Release PR
+
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+
+jobs:
+  auto-merge:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.head_branch == 'release-please--branches--main')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: auto-merge-release-${{ github.repository }}
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
+      checks: read
+      statuses: read
+    steps:
+      - name: Generate GitHub App token
+        id: app-token
+        if: ${{ vars.RELEASE_APP_ID != '' }}
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - name: Merge release-please PR
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PR_NUM="$(gh pr list --repo "${{ github.repository }}" --head "release-please--branches--main" --state open --json number -q '.[0].number // empty')"
+          if [[ -n "$PR_NUM" ]]; then
+            # Wait for all PR checks (not just CI) to reach a completed pass/skipped state.
+            # Use GITHUB_TOKEN (which has checks:read/statuses:read) for gh pr checks, since the release App token lacks check-run read scope.
+            sleep 10
+            GH_TOKEN="${{ secrets.GITHUB_TOKEN }}" gh pr checks "$PR_NUM" --repo "${{ github.repository }}" --watch --interval 15
+            gh pr merge "$PR_NUM" --repo "${{ github.repository }}" --squash --delete-branch
+          fi
