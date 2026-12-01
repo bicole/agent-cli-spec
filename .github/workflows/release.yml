@@ -195,8 +195,10 @@ jobs:
         with:
           name: cli-dist
           path: dist/
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - if: ${{ vars.ENABLE_PYPI_PUBLISH == 'true' || secrets.PYPI_API_TOKEN != '' }}
+        uses: pypa/gh-action-pypi-publish@release/v1
         with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
           skip-existing: true
 
   publish-pypi-sdk:
@@ -211,8 +213,10 @@ jobs:
         with:
           name: py-sdk-dist
           path: dist/
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - if: ${{ vars.ENABLE_PYPI_PUBLISH == 'true' || secrets.PYPI_API_TOKEN != '' }}
+        uses: pypa/gh-action-pypi-publish@release/v1
         with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
           skip-existing: true
 
   publish-crates:
