@@ -224,12 +224,14 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       id-token: write
+    env:
+      HAS_PYPI_TOKEN: ${{ secrets.PYPI_API_TOKEN != '' }}
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: cli-dist
           path: dist/
-      - if: ${{ vars.ENABLE_PYPI_PUBLISH == 'true' || secrets.PYPI_API_TOKEN != '' }}
+      - if: ${{ vars.ENABLE_PYPI_PUBLISH == 'true' || env.HAS_PYPI_TOKEN == 'true' }}
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_API_TOKEN }}
@@ -242,12 +244,14 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       id-token: write
+    env:
+      HAS_PYPI_TOKEN: ${{ secrets.PYPI_API_TOKEN != '' }}
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: py-sdk-dist
           path: dist/
-      - if: ${{ vars.ENABLE_PYPI_PUBLISH == 'true' || secrets.PYPI_API_TOKEN != '' }}
+      - if: ${{ vars.ENABLE_PYPI_PUBLISH == 'true' || env.HAS_PYPI_TOKEN == 'true' }}
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_API_TOKEN }}
