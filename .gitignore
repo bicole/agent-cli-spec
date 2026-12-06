@@ -18,3 +18,8 @@ packages/rust/target/
 Thumbs.db
 .agent-changelog.md
 .agent-checkpoint.json
+
+# Secrets
+.env
+.env.*
+!.env.example

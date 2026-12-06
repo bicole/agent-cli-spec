@@ -1,0 +1,5 @@
+schema: spec-driven
+context: |
+  Project: agent-cli-spec
+  Canonical CLI ergonomics specification, JSON schema, and zero-dependency
+  Python, Go, and Rust reference packages for agent-consumable CLIs.
