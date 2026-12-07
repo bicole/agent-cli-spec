@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.2](https://github.com/bicole/agent-cli-spec/compare/v1.1.1...v1.1.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **py-sdk:** use local README.md for hatchling build ([#13](https://github.com/bicole/agent-cli-spec/issues/13)) ([12a6ab4](https://github.com/bicole/agent-cli-spec/commit/12a6ab4bf8ac6264e80248448ab01ce444fd0b40))
+
 ## [1.1.1](https://github.com/bicole/agent-cli-spec/compare/v1.1.0...v1.1.1) (2026-12-07)
 
 
