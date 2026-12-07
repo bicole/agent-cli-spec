@@ -1,6 +1,6 @@
 [package]
 name = "agent-clikit"
-version = "1.1.0"
+version = "1.1.1"
 edition = "2021"
 description = "Zero-dependency Rust reference implementation for agent-cli-spec."
 license = "Apache-2.0"

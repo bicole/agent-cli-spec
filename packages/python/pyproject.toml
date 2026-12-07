@@ -1,6 +1,6 @@
 [project]
 name = "agent-clikit"
-version = "1.1.0"
+version = "1.1.1"
 description = "Zero-dependency Python reference implementation for agent-cli-spec (clikit)."
 readme = "../../README.md"
 requires-python = ">=3.11"
