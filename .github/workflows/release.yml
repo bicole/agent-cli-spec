@@ -133,6 +133,26 @@ jobs:
             echo "::warning::Failed to cleanly rebase $BRANCH onto origin/main; manual resolution may be required."
           fi
 
+      - name: Ensure release PR includes reviewer
+        if: ${{ steps.release.outputs.release_created != 'true' }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PR_NUM="$(gh pr list --repo "${{ github.repository }}" --head "release-please--branches--main" --state open --json number --jq '.[0].number // empty')"
+          if [[ -z "$PR_NUM" ]]; then
+            echo "No open release-please PR found; skipping reviewer assignment."
+            exit 0
+          fi
+          HAS_REVIEWER="$(gh pr view "$PR_NUM" --repo "${{ github.repository }}" --json reviewRequests --jq '[.reviewRequests[].login] | index("bicole") != null')"
+          if [[ "$HAS_REVIEWER" == "true" ]]; then
+            echo "Reviewer bicole already assigned to PR #${PR_NUM}."
+            exit 0
+          fi
+          gh pr edit "$PR_NUM" --repo "${{ github.repository }}" --add-reviewer bicole
+
+
   build-and-attach:
     needs: [gate, release-please]
     if: ${{ !cancelled() && (needs.release-please.outputs.release_created == 'true' || github.event_name == 'release' || github.event_name == 'workflow_dispatch') }}
