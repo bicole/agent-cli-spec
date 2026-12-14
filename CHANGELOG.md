@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.3](https://github.com/bicole/agent-cli-spec/compare/v1.1.2...v1.1.3) (2026-12-14)
+
+
+### Continuous Integration
+
+* **release:** assign bicole as reviewer on release PRs ([#15](https://github.com/bicole/agent-cli-spec/issues/15)) ([18b2bd7](https://github.com/bicole/agent-cli-spec/commit/18b2bd749f473cfc4e1f417f7b53638cb04f58a0))
+
 ## [1.1.2](https://github.com/bicole/agent-cli-spec/compare/v1.1.1...v1.1.2) (2026-12-07)
 
 
