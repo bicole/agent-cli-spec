@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.4](https://github.com/bicole/agent-cli-spec/compare/v1.1.3...v1.1.4) (2026-12-20)
+
+
+### Continuous Integration
+
+* drop redundant push:main triggers on compliance and ci workflows ([#17](https://github.com/bicole/agent-cli-spec/issues/17)) ([51ea2ec](https://github.com/bicole/agent-cli-spec/commit/51ea2ec20e5a09db417f17ff268f4cbfe8d0db50))
+
 ## [1.1.3](https://github.com/bicole/agent-cli-spec/compare/v1.1.2...v1.1.3) (2026-12-14)
 
 
